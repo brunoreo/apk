@@ -1,11 +1,11 @@
 
 import 'dart:convert';
-import 'dart:io';
+// import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
 class ApiService {
-  static const String baseUrl = "http://192.168.1.151:5000/api";
+  static const String baseUrl = "https://mdguide.onrender.com/api";
 
   // ---------------- AUTHENTICATION ----------------
   static Future<Map<String, dynamic>?> register(String email, String password) async {
@@ -91,7 +91,7 @@ class ApiService {
       return jsonDecode(response.body);
     } catch (e) { return null; }
   }
-
+/*
   static Future<String> transcribeAudio(File audioFile) async {
     try {
       var request = http.MultipartRequest('POST', Uri.parse("$baseUrl/transcribe"));
@@ -102,7 +102,7 @@ class ApiService {
     } catch (e) { debugPrint("Transcription error: $e"); }
     return "";
   }
-
+*/
   static Future<bool> deletePrescription(String serverId) async {
     try {
       final res = await http.delete(Uri.parse("$baseUrl/prescriptions/$serverId"));

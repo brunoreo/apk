@@ -1,4 +1,5 @@
 
+
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/data/latest.dart' as tz;
 import 'package:timezone/timezone.dart' as tz;
@@ -12,22 +13,19 @@ Future<void> initNotifications() async {
   tz.initializeTimeZones();
 
   try {
-    // 1. Try to get the real ID from the phone
     final dynamic locationResult = await FlutterTimezone.getLocalTimezone();
     String timeZoneName = locationResult.toString();
     
-    // 2. FORCE FIX: If it returns 'UTC' but your phone is actually +1, force a WAT zone
     if (timeZoneName == 'UTC' || timeZoneName == 'Etc/UTC') {
       final int offset = DateTime.now().timeZoneOffset.inHours;
       if (offset == 1) {
-        timeZoneName = 'Africa/Lagos'; // Standard UTC+1 zone
+        timeZoneName = 'Africa/Lagos'; 
       }
     }
 
     tz.setLocalLocation(tz.getLocation(timeZoneName));
     print("✅ Timezone locked to: $timeZoneName");
   } catch (e) {
-    // Fallback for West Africa if everything fails
     tz.setLocalLocation(tz.getLocation('Africa/Lagos'));
     print("⚠️ Fallback to Africa/Lagos applied");
   }
@@ -36,30 +34,6 @@ Future<void> initNotifications() async {
   await flutterLocalNotificationsPlugin.initialize(
     const InitializationSettings(android: androidSettings),
   );
-}
-
-/// ---------------- TEST 2-MINUTE NOTIFICATION ----------------
-Future<void> testScheduledNotification() async {
-  final now = tz.TZDateTime.now(tz.local);
-  final scheduled = now.add(const Duration(minutes: 2));
-
-  await flutterLocalNotificationsPlugin.zonedSchedule(
-    99999,
-    "Scheduled Test",
-    "Firing at local time: ${scheduled.hour}:${scheduled.minute}",
-    scheduled,
-    const NotificationDetails(
-      android: AndroidNotificationDetails(
-        'test_channel',
-        'Test Notifications',
-        importance: Importance.max,
-        priority: Priority.high,
-      ),
-    ),
-    androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
-  );
-
-  print("⏰ TERMINAL LOG: $scheduled");
 }
 
 /// ---------------- MEDICATION DUE ----------------
@@ -86,6 +60,7 @@ Future<void> scheduleAlarm({
     scheduled = scheduled.add(const Duration(days: 1));
   }
 
+  // --- 1. MAIN NOTIFICATION (Due Time) ---
   await flutterLocalNotificationsPlugin.zonedSchedule(
     id,
     "Medication Due",
@@ -102,7 +77,47 @@ Future<void> scheduleAlarm({
     androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
   );
 
-  print("🚨 Scheduled $medicationName for $scheduled");
+  // --- 2. 10 MINUTE WARNING ---
+  final tenMinBefore = scheduled.subtract(const Duration(minutes: 10));
+  if (tenMinBefore.isAfter(now)) {
+    await flutterLocalNotificationsPlugin.zonedSchedule(
+      id + 100, // Unique ID so it doesn't overwrite the main one
+      "Reminder",
+      "10 minutes until $medicationName is due",
+      tenMinBefore,
+      const NotificationDetails(
+        android: AndroidNotificationDetails(
+          'med_alarm_channel',
+          'Alarms',
+          importance: Importance.max,
+          priority: Priority.high,
+        ),
+      ),
+      androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
+    );
+  }
+
+  // --- 3. 5 MINUTE WARNING ---
+  final fiveMinBefore = scheduled.subtract(const Duration(minutes: 5));
+  if (fiveMinBefore.isAfter(now)) {
+    await flutterLocalNotificationsPlugin.zonedSchedule(
+      id + 200, // Unique ID so it doesn't overwrite the others
+      "Reminder",
+      "5 minutes until $medicationName is due",
+      fiveMinBefore,
+      const NotificationDetails(
+        android: AndroidNotificationDetails(
+          'med_alarm_channel',
+          'Alarms',
+          importance: Importance.max,
+          priority: Priority.high,
+        ),
+      ),
+      androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
+    );
+  }
+
+  print("🚨 Scheduled $medicationName (and warnings) for $scheduled");
 }
 
 /// ---------------- UPDATED FOR LOCAL_ID ----------------
@@ -114,7 +129,6 @@ Future<void> scheduleTodayNotifications(List meds) async {
     List<String> timesList = timesRaw.split(',').map((e) => e.trim()).toList();
 
     for (final time in timesList) {
-      // Using local_id here to match your UUID setup
       final int baseId = (med["local_id"].toString().hashCode + time.hashCode).abs();
       
       await scheduleAlarm(

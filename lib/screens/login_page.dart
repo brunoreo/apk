@@ -1,4 +1,7 @@
 
+
+
+
 import 'package:flutter/material.dart';
 import 'registration_page.dart';
 import 'home_page.dart';
@@ -66,33 +69,6 @@ class _LoginPageState extends State<LoginPage> {
     }
   }
 
-  void _showForgotPasswordDialog() {
-    final resetController = TextEditingController();
-    showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text("Forgot Password?"),
-        content: TextField(
-          controller: resetController,
-          decoration: const InputDecoration(hintText: "Enter your registered email"),
-          keyboardType: TextInputType.emailAddress,
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text("Cancel")),
-          ElevatedButton(
-            onPressed: () {
-              // Trigger Backend Forgot Password logic
-              ApiService.forgotPassword(resetController.text.trim());
-              Navigator.pop(context);
-              _showSnackbar("If the email exists, a reset code has been sent.");
-            }, 
-            child: const Text("Reset")
-          ),
-        ],
-      ),
-    );
-  }
-
   void _showSnackbar(String message) {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
   }
@@ -131,14 +107,6 @@ class _LoginPageState extends State<LoginPage> {
                 ),
               ),
               
-              Align(
-                alignment: Alignment.centerRight,
-                child: TextButton(
-                  onPressed: _showForgotPasswordDialog,
-                  child: const Text("Forgot Password?"),
-                ),
-              ),
-              
               const SizedBox(height: 20),
               
               _isLoading 
@@ -163,6 +131,3 @@ class _LoginPageState extends State<LoginPage> {
     );
   }
 }
-
-
-

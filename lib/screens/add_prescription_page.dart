@@ -1,11 +1,9 @@
 
-import 'dart:io';
+
+
 import 'package:flutter/material.dart';
-import 'package:record/record.dart';
-import 'package:path_provider/path_provider.dart';
 import 'package:intl/intl.dart';
 import 'package:uuid/uuid.dart'; 
-import '../services/api_service.dart';
 import '../database/database_helper.dart';
 import '../services/sync_service.dart';
 
@@ -24,14 +22,10 @@ class _AddPrescriptionPageState extends State<AddPrescriptionPage> {
   final _endDateController = TextEditingController();
   final _timesController = TextEditingController();
 
-  final _recorder = AudioRecorder();
-  bool _isRecording = false;
   bool _isProcessing = false;
-  String _recognizedText = "";
 
   @override
   void dispose() {
-    _recorder.dispose();
     _medNameController.dispose();
     _conditionController.dispose();
     _startDateController.dispose();
@@ -40,107 +34,46 @@ class _AddPrescriptionPageState extends State<AddPrescriptionPage> {
     super.dispose();
   }
 
-  // ---------------- VOICE LOGIC (Whisper AI) ----------------
+  // ---------------- DATE & TIME PICKERS ----------------
 
-  Future<void> _handleMicPress() async {
-    try {
-      if (_isRecording) {
-        await _stopAndProcess();
-      } else {
-        await _startRecording();
-      }
-    } catch (e) {
-      _showError("Microphone Error: $e");
+  Future<void> _selectDate(TextEditingController controller) async {
+    DateTime? picked = await showDatePicker(
+      context: context,
+      initialDate: DateTime.now(),
+      firstDate: DateTime(2000),
+      lastDate: DateTime(2101),
+    );
+    if (picked != null) {
+      setState(() {
+        controller.text = DateFormat('dd/MM/yyyy').format(picked);
+      });
     }
   }
 
-  Future<void> _startRecording() async {
-    final bool hasPermission = await _recorder.hasPermission();
-    if (!hasPermission) {
-      _showError("Permission Denied.");
-      return;
-    }
-    final dir = await getTemporaryDirectory();
-    final path = '${dir.path}/temp_audio_${DateTime.now().millisecondsSinceEpoch}.wav';
-    await _recorder.start(const RecordConfig(encoder: AudioEncoder.wav), path: path);
-    setState(() => _isRecording = true);
-  }
-
-  Future<void> _stopAndProcess() async {
-    final path = await _recorder.stop();
-    setState(() { _isRecording = false; _isProcessing = true; });
-    if (path == null) {
-      _showError("Audio recording failed.");
-      setState(() => _isProcessing = false);
-      return;
-    }
-    try {
-      final text = await ApiService.transcribeAudio(File(path));
-      if (text.trim().isEmpty) {
-        _showError("Whisper couldn't hear anything.");
-      } else {
-        setState(() => _recognizedText = text);
-        _smartParse(text);
-      }
-    } catch (e) {
-      _showError("AI Transcription Error.");
-    } finally {
-      setState(() => _isProcessing = false);
-      final file = File(path);
-      if (await file.exists()) await file.delete();
-    }
-  }
-
-  void _smartParse(String text) {
-    final lower = text.toLowerCase();
-    final now = DateTime.now();
-    
-    final medMatch = RegExp(r'(?:take|using|start)\s+([a-zA-Z0-9]+)').firstMatch(lower);
-    if (medMatch != null) _medNameController.text = _capitalize(medMatch.group(1)!);
-    
-    final condMatch = RegExp(r'(?:for|treat|against)\s+([a-zA-Z\s]+?)(?=\s+from|\s+at|\s+starting|$)').firstMatch(lower);
-    if (condMatch != null) _conditionController.text = condMatch.group(1)!.trim();
-    
-    _startDateController.text = _parseDate(lower, now, isStart: true);
-    _endDateController.text = _parseDate(lower, now, isStart: false);
-    
-    final timeMatches = RegExp(r'(\d{1,2})(?::(\d{2}))?\s*(am|pm|in the morning|in the evening|at night)?').allMatches(lower);
-    List<String> validTimes = [];
-    for (var m in timeMatches) {
-      int hour = int.parse(m.group(1)!);
-      int min = int.parse(m.group(2) ?? "00");
-      String period = m.group(3) ?? "";
-      if (period.contains("pm") || period.contains("evening") || period.contains("night")) {
-        if (hour < 12) hour += 12;
-      } else if (period.contains("am") || period.contains("morning")) {
-        if (hour == 12) hour = 0;
-      }
-      if (hour >= 0 && hour < 24) {
-        validTimes.add("${hour.toString().padLeft(2, '0')}:${min.toString().padLeft(2, '0')}");
-      }
-    }
-    if (validTimes.isNotEmpty) _timesController.text = validTimes.toSet().join(', ');
-  }
-
-  String _parseDate(String text, DateTime now, {required bool isStart}) {
-    DateTime target = now;
-    if (text.contains("tomorrow")) {
-      target = now.add(const Duration(days: 1));
-    } else if (text.contains("next")) {
-      final days = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"];
-      for (int i = 0; i < days.length; i++) {
-        if (text.contains(days[i])) {
-          int diff = (i + 1) - now.weekday;
-          if (diff <= 0) diff += 7;
-          target = now.add(Duration(days: diff));
-          break;
+  Future<void> _selectTime() async {
+    TimeOfDay? picked = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay.now(),
+    );
+    if (picked != null) {
+      final now = DateTime.now();
+      final dt = DateTime(now.year, now.month, now.day, picked.hour, picked.minute);
+      final formattedTime = DateFormat('HH:mm').format(dt);
+      
+      setState(() {
+        if (_timesController.text.isEmpty) {
+          _timesController.text = formattedTime;
+        } else {
+          List<String> currentTimes = _timesController.text.split(', ').map((e) => e.trim()).toList();
+          if (!currentTimes.contains(formattedTime)) {
+            currentTimes.add(formattedTime);
+            currentTimes.sort();
+            _timesController.text = currentTimes.join(', ');
+          }
         }
-      }
+      });
     }
-    return DateFormat('yyyy-MM-dd').format(target);
   }
-
-  String _capitalize(String s) => s.isNotEmpty ? s[0].toUpperCase() + s.substring(1) : s;
 
   // ---------------- FORM SUBMISSION ----------------
 
@@ -154,12 +87,10 @@ class _AddPrescriptionPageState extends State<AddPrescriptionPage> {
     
     try {
       final db = await DatabaseHelper.instance.database;
-      
-      // GENERATE A UNIQUE LOCAL ID (The Secret to No Duplicates)
       final String localId = const Uuid().v4();
 
       await db.insert('prescriptions', {
-        "local_id": localId, // Anchor ID
+        "local_id": localId,
         "user_id": widget.userId,
         "medication_name": _medNameController.text.trim(),
         "condition": _conditionController.text.trim(),
@@ -167,14 +98,12 @@ class _AddPrescriptionPageState extends State<AddPrescriptionPage> {
         "end_date": _endDateController.text.trim(),
         "times": _timesController.text.trim(),
         "updated_at": DateTime.now().toIso8601String(),
-        "is_synced": 0, // Mark for background sync
+        "is_synced": 0,
       });
 
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Saved locally!")));
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Added Successfully")));
         Navigator.pop(context, true);
-        
-        // TRIGGER BACKGROUND SYNC (Quietly)
         SyncService.performManualSync(widget.userId);
       }
     } catch (e) {
@@ -208,22 +137,39 @@ class _AddPrescriptionPageState extends State<AddPrescriptionPage> {
               padding: const EdgeInsets.all(20),
               child: Column(
                 children: [
-                  _buildVoiceFeedback(),
-                  const SizedBox(height: 25),
+                  const SizedBox(height: 10),
                   _buildTextField(_medNameController, "Medication Name", Icons.medication),
                   _buildTextField(_conditionController, "Condition", Icons.health_and_safety),
                   Row(
                     children: [
-                      Expanded(child: _buildTextField(_startDateController, "Start Date", Icons.calendar_today)),
+                      Expanded(
+                        child: _buildTextField(
+                          _startDateController, 
+                          "Start Date", 
+                          Icons.calendar_today, 
+                          onTap: () => _selectDate(_startDateController),
+                          readOnly: true
+                        )
+                      ),
                       const SizedBox(width: 12),
-                      Expanded(child: _buildTextField(_endDateController, "End Date", Icons.calendar_month)),
+                      Expanded(
+                        child: _buildTextField(
+                          _endDateController, 
+                          "End Date", 
+                          Icons.calendar_month, 
+                          onTap: () => _selectDate(_endDateController),
+                          readOnly: true
+                        )
+                      ),
                     ],
                   ),
-                  _buildTextField(_timesController, "Times (e.g. 08:00, 20:00)", Icons.access_time),
-                  const SizedBox(height: 30),
-                  _isProcessing 
-                    ? const CircularProgressIndicator() 
-                    : _buildMicUI(),
+                  _buildTextField(
+                    _timesController, 
+                    "Times (Tap clock to add)", 
+                    Icons.access_time, 
+                    onTap: _selectTime,
+                    readOnly: true
+                  ),
                   const SizedBox(height: 40),
                   SizedBox(
                     width: double.infinity,
@@ -235,7 +181,9 @@ class _AddPrescriptionPageState extends State<AddPrescriptionPage> {
                         elevation: 0,
                       ),
                       onPressed: _isProcessing ? null : _submitForm,
-                      child: const Text("SAVE PRESCRIPTION", style: TextStyle(fontWeight: FontWeight.bold, color: Colors.white, fontSize: 16)),
+                      child: _isProcessing 
+                        ? const CircularProgressIndicator(color: Colors.white)
+                        : const Text("SAVE PRESCRIPTION", style: TextStyle(fontWeight: FontWeight.bold, color: Colors.white, fontSize: 16)),
                     ),
                   )
                 ],
@@ -262,44 +210,13 @@ class _AddPrescriptionPageState extends State<AddPrescriptionPage> {
     );
   }
 
-  Widget _buildVoiceFeedback() {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: _isRecording ? Colors.red.shade50 : Colors.blue.withOpacity(0.05),
-        borderRadius: BorderRadius.circular(15),
-        border: Border.all(color: _isRecording ? Colors.red.shade100 : Colors.blue.shade100),
-      ),
-      child: Column(
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(Icons.auto_awesome, size: 18, color: _isRecording ? Colors.red : Colors.blue),
-              const SizedBox(width: 8),
-              Text(
-                _isRecording ? "Listening..." : "Smart Voice Assistant", 
-                style: TextStyle(fontWeight: FontWeight.bold, color: _isRecording ? Colors.red : Colors.blue)
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Text(
-            _recognizedText.isEmpty ? "Tap the mic and say: 'Take 10mg Aspirin for heart every day at 8am'" : "\"$_recognizedText\"", 
-            textAlign: TextAlign.center, 
-            style: TextStyle(fontStyle: FontStyle.italic, color: Colors.blue.shade900, fontSize: 13)
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildTextField(TextEditingController controller, String label, IconData icon) {
+  Widget _buildTextField(TextEditingController controller, String label, IconData icon, {VoidCallback? onTap, bool readOnly = false}) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 16),
       child: TextField(
         controller: controller, 
+        readOnly: readOnly,
+        onTap: onTap,
         decoration: InputDecoration(
           labelText: label, 
           prefixIcon: Icon(icon, color: Colors.blue), 
@@ -315,36 +232,6 @@ class _AddPrescriptionPageState extends State<AddPrescriptionPage> {
           ),
         )
       ),
-    );
-  }
-
-  Widget _buildMicUI() {
-    return Column(
-      children: [
-        GestureDetector(
-          onTap: _handleMicPress,
-          child: Container(
-            padding: const EdgeInsets.all(20),
-            decoration: BoxDecoration(
-              color: _isRecording ? Colors.red : Colors.blue,
-              shape: BoxShape.circle,
-              boxShadow: [
-                BoxShadow(
-                  color: (_isRecording ? Colors.red : Colors.blue).withOpacity(0.3),
-                  blurRadius: 15,
-                  spreadRadius: 5
-                )
-              ]
-            ),
-            child: Icon(_isRecording ? Icons.stop : Icons.mic, size: 45, color: Colors.white),
-          ),
-        ),
-        const SizedBox(height: 12),
-        Text(
-          _isRecording ? "Recording... Tap to stop" : "Tap to use Voice AI",
-          style: TextStyle(color: _isRecording ? Colors.red : Colors.grey.shade600, fontWeight: FontWeight.w500),
-        ),
-      ],
     );
   }
 }
